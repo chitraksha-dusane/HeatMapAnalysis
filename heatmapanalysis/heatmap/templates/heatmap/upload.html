@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Upload Weather Heatmap PDF</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: #f0f2f5;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+    }
+
+    .container {
+      background-color: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+      padding: 30px;
+      max-width: 700px;
+      width: 100%;
+      position: relative;
+    }
+
+    h1 {
+      font-size: 2rem;
+      color: #333;
+      text-align: center;
+      margin-bottom: 25px;
+    }
+
+    #upload-form {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .file-upload {
+      position: relative;
+      width: 100%;
+      height: 150px;
+      border: 2px dashed #ccc;
+      border-radius: 8px;
+      background-color: #fafafa;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+
+    .file-upload:hover {
+      background-color: #f0f0f0;
+    }
+
+    .file-upload input[type="file"] {
+      display: none;
+    }
+
+    .file-upload-label {
+      text-align: center;
+      color: #666;
+    }
+
+    .file-upload-label svg {
+      width: 40px;
+      height: 40px;
+      margin-bottom: 10px;
+    }
+
+    .file-upload-label p {
+      font-size: 0.9rem;
+    }
+
+    .file-upload-label .highlight {
+      font-weight: bold;
+      color: #333;
+    }
+
+    button[type="submit"] {
+      background-color: #007bff;
+      color: white;
+      font-size: 1rem;
+      font-weight: 600;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+
+    button[type="submit"]:hover {
+      background-color: #0056b3;
+    }
+
+    #clear-selection {
+      background-color: #dc3545;
+      color: white;
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 8px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+      display: none;
+      margin: 0 auto;
+    }
+
+    #clear-selection:hover {
+      background-color: #c82333;
+    }
+
+    #result {
+      margin-top: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .result-item {
+      background-color: #f9f9f9;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    }
+
+    .result-item img {
+      max-width: 300px;
+      width: 100%;
+      border-radius: 8px;
+      margin-bottom: 10px;
+    }
+
+    .result-item p {
+      color: #444;
+      font-size: 1rem;
+      margin-bottom: 10px;
+    }
+
+    .result-item button {
+      background-color: #28a745;
+      color: white;
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 10px 15px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+
+    .result-item button:hover {
+      background-color: #218838;
+    }
+
+    #clear-results {
+      background-color: #dc3545;
+      color: white;
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 10px 15px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+      margin-top: 20px;
+      align-self: center;
+    }
+
+    #clear-results:hover {
+      background-color: #c82333;
+    }
+
+    .error {
+      color: #dc3545;
+      text-align: center;
+      font-size: 1rem;
+    }
+
+    hr {
+      border: none;
+      border-top: 1px solid #ddd;
+      margin: 20px 0;
+    }
+
+    .loader-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(255, 255, 255, 0.8);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      border-radius: 12px;
+      z-index: 10;
+    }
+
+    .loader {
+      border: 4px solid #f3f3f3;
+      border-top: 4px solid #007bff;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Upload Weather Heatmap PDF</h1>
+
+    <form id="upload-form" enctype="multipart/form-data">
+      <div class="file-upload" id="file-upload">
+        <label for="pdf" class="file-upload-label">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 16">
+            <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M13 13h3a3 3 0 0 0 0-6h-.025A5.56 5.56 0 0 0 16 6.5 5.5 5.5 0 0 0 5.207 5.021C5.137 5.017 5.071 5 5 5a4 4 0 0 0 0 8h2.167M10 15V6m0 0L8 8m2-2 2 2"/>
+          </svg>
+          <p><span class="highlight">Click to upload</span> or drag and drop</p>
+          <p>PDF files only</p>
+        </label>
+        <input id="pdf" type="file" name="pdf" accept=".pdf" required>
+        <p id="pdf-name-display" style="text-align:center; color:#333; font-size:0.95rem;"></p>
+      </div>
+      <button type="button" id="clear-selection">Clear Selection</button>
+      <button type="submit">Upload PDF</button>
+    </form>
+
+    <div class="loader-overlay" id="loader">
+      <div class="loader"></div>
+    </div>
+
+    <div id="result"></div>
+  </div>
+
+  <script>
+    const form = document.getElementById('upload-form');
+    const resultDiv = document.getElementById('result');
+    const loader = document.getElementById('loader');
+    const uploadFormContainer = document.getElementById('upload-form');
+    const fileUpload = document.getElementById('file-upload');
+    const fileInput = document.getElementById('pdf');
+    const clearSelectionBtn = document.getElementById('clear-selection');
+    const fileNameDisplay = document.getElementById('pdf-name-display');
+    const label = document.querySelector('.file-upload-label');
+
+    // Drag and drop event listeners
+    ['dragenter', 'dragover'].forEach(eventName =>
+      fileUpload.addEventListener(eventName, e => {
+        e.preventDefault();
+        fileUpload.style.backgroundColor = '#f0f0f0';
+      })
+    );
+
+    ['dragleave', 'drop'].forEach(eventName =>
+      fileUpload.addEventListener(eventName, e => {
+        e.preventDefault();
+        fileUpload.style.backgroundColor = '#fafafa';
+      })
+    );
+
+    fileUpload.addEventListener('drop', e => {
+      e.preventDefault();
+      if (e.dataTransfer.files.length > 0) {
+        const droppedFile = e.dataTransfer.files[0];
+        if (droppedFile.type === 'application/pdf') {
+          fileInput.files = e.dataTransfer.files;
+          fileNameDisplay.textContent = `Selected File: ${droppedFile.name}`;
+          label.style.display = 'none';
+          clearSelectionBtn.style.display = 'block';
+        } else {
+          alert('Only PDF files are allowed.');
+        }
+      }
+    });
+
+    // File input change event
+    fileInput.addEventListener('change', function () {
+      if (this.files.length > 0) {
+        fileNameDisplay.textContent = `Selected File: ${this.files[0].name}`;
+        label.style.display = 'none';
+        clearSelectionBtn.style.display = 'block';
+      } else {
+        fileNameDisplay.textContent = '';
+        label.style.display = 'block';
+        clearSelectionBtn.style.display = 'none';
+      }
+    });
+
+    // Clear selection button event
+    clearSelectionBtn.addEventListener('click', () => {
+      fileInput.value = '';
+      fileNameDisplay.textContent = '';
+      label.style.display = 'block';
+      clearSelectionBtn.style.display = 'none';
+    });
+
+    // Function to display results
+    function displayResults(data) {
+      resultDiv.innerHTML = '';
+
+      if (data.images && data.images.length > 0) {
+        data.images.forEach(imgObj => {
+          const container = document.createElement('div');
+          container.className = 'result-item';
+
+          const img = document.createElement('img');
+          img.src = imgObj.processed_image_url || imgObj.original_image_url;
+
+          const categoryText = document.createElement('p');
+          categoryText.innerText = `Category: ${imgObj.category}`;
+
+          const viewMapBtn = document.createElement('button');
+          viewMapBtn.innerText = 'View Map';
+          viewMapBtn.onclick = () => {
+            window.location.href = `/api/view-map?image=${encodeURIComponent(img.src)}&category=${encodeURIComponent(imgObj.category)}&colors=${encodeURIComponent(JSON.stringify(imgObj.color_mappings))}`;
+          };
+
+          container.appendChild(img);
+          container.appendChild(categoryText);
+          container.appendChild(viewMapBtn);
+          resultDiv.appendChild(container);
+          resultDiv.appendChild(document.createElement('hr'));
+        });
+
+        // Add Clear Results button
+        const clearButton = document.createElement('button');
+        clearButton.id = 'clear-results';
+        clearButton.innerText = 'Clear Results';
+        clearButton.onclick = () => {
+          localStorage.removeItem('lastUploadResult');
+          resultDiv.innerHTML = '';
+          uploadFormContainer.style.display = 'flex';
+          fileUpload.style.display = 'flex';
+          fileNameDisplay.textContent = '';
+          label.style.display = 'block';
+          clearSelectionBtn.style.display = 'none';
+          form.reset();
+        };
+        resultDiv.appendChild(clearButton);
+
+        // Hide the upload form and file upload UI
+        uploadFormContainer.style.display = 'none';
+        fileUpload.style.display = 'none';
+      } else {
+        const errorMsg = document.createElement('p');
+        errorMsg.className = 'error';
+        errorMsg.textContent = data.error || 'No valid data found.';
+        resultDiv.appendChild(errorMsg);
+        uploadFormContainer.style.display = 'flex';
+      }
+    }
+
+    // Check for stored results on page load
+    window.addEventListener('load', () => {
+      const storedResult = localStorage.getItem('lastUploadResult');
+      if (storedResult) {
+        const data = JSON.parse(storedResult);
+        displayResults(data);
+      } else {
+        uploadFormContainer.style.display = 'flex';
+      }
+    });
+
+    // Handle form submission
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (fileInput.files.length !== 1) {
+        alert('Please upload exactly one PDF file.');
+        return;
+      }
+      if (!fileInput.files[0] || fileInput.files[0].type !== 'application/pdf') {
+        alert('Please upload a valid PDF file.');
+        return;
+      }
+      loader.style.display = 'flex';
+      const formData = new FormData(form);
+      try {
+        const response = await fetch('/api/upload-pdf/', {
+          method: 'POST',
+          body: formData
+        });
+
+        const data = await response.json();
+        localStorage.setItem('lastUploadResult', JSON.stringify(data));
+        displayResults(data);
+      } catch (error) {
+        resultDiv.innerHTML = '';
+        const errorMsg = document.createElement('p');
+        errorMsg.className = 'error';
+        errorMsg.textContent = 'Failed to upload PDF. Please try again.';
+        resultDiv.appendChild(errorMsg);
+        uploadFormContainer.style.display = 'flex';
+      } finally {
+        loader.style.display = 'none';
+      }
+    });
+  </script>
+</body>
+</html>

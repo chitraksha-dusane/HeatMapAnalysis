@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Heatmap with Temperature & District Detection</title>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f0f2f5;
+      min-height: 100vh;
+      position: relative;
+    }
+    #map {
+      height: 100vh;
+      width: 100%;
+    }
+    canvas {
+      display: none;
+    }
+    #info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+      z-index: 1000;
+      max-width: 350px;
+      width: 90%;
+      border: 1px solid #e0e0e0;
+    }
+    #info h3 {
+      font-size: 1.5rem;
+      color: #333;
+      margin-bottom: 15px;
+      font-weight: 600;
+    }
+    #categoryDisplay {
+      font-size: 1rem;
+      color: #555;
+      margin-bottom: 15px;
+      font-weight: 500;
+    }
+    #legendDisplay {
+      margin-bottom: 20px;
+    }
+    #legendDisplay div {
+      display: flex;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    #legendDisplay div div {
+      width: 24px;
+      height: 24px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      margin-right: 10px;
+    }
+    #legendDisplay span {
+      font-size: 0.9rem;
+      color: #444;
+    }
+    #searchByCoordinates,
+    #searchByPlace,
+    #generateReportBtn,
+    #clearSearchHistory {
+      width: 100%;
+      background-color: #007bff;
+      color: white;
+      font-size: 1rem;
+      font-weight: 600;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+      margin-bottom: 10px;
+    }
+    #searchByCoordinates:hover,
+    #searchByPlace:hover,
+    #generateReportBtn:hover,
+    #clearSearchHistory:hover {
+      background-color: #0056b3;
+    }
+    @media (max-width: 600px) {
+      #info {
+        top: 10px;
+        left: 10px;
+        padding: 15px;
+        max-width: 300px;
+      }
+      #info h3 {
+        font-size: 1.2rem;
+      }
+      #categoryDisplay {
+        font-size: 0.9rem;
+      }
+      #legendDisplay span {
+        font-size: 0.8rem;
+      }
+      #searchByCoordinates,
+      #searchByPlace,
+      #generateReportBtn,
+      #clearSearchHistory {
+        font-size: 0.9rem;
+        padding: 10px;
+      }
+    }
+    .alert-color-box {
+      display: inline-block;
+      width: 24px;
+      height: 24px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">
+    <h3>Heatmap Viewer</h3>
+    <p id="categoryDisplay">Category: Loading...</p>
+    <div id="legendDisplay"></div>
+    <button id="searchByCoordinates">Search By Lat/Long</button>
+    <button id="searchByPlace">Search By Place</button>
+    <button id="generateReportBtn">Generate Weather Report</button>
+    <button id="clearSearchHistory">Clear Search History</button>
+  </div>
+  <div id="map"></div>
+  <canvas id="heatmapCanvas"></canvas>
+  <script>
+    function getQueryParam(name) {
+      const params = new URLSearchParams(window.location.search);
+      return params.get(name) || '';
+    }
+    const imageUrl = getQueryParam("image");
+    const category = getQueryParam("category") || "Unknown";
+    const colorLegendRaw = getQueryParam("colors");
+    let colorLegend = {};
+    try {
+      if (colorLegendRaw) {
+        colorLegend = JSON.parse(decodeURIComponent(colorLegendRaw));
+      }
+    } catch (e) {
+      console.warn("Invalid color mappings, using default.", e);
+      colorLegend = {};
+    }
+    document.getElementById("categoryDisplay").innerText = `Category: ${category}`;
+    const legendDisplay = document.getElementById("legendDisplay");
+    legendDisplay.innerHTML = "";
+    Object.entries(colorLegend).forEach(([color, range]) => {
+      const row = document.createElement("div");
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.marginBottom = "8px";
+      const colorBox = document.createElement("div");
+      colorBox.style.width = "24px";
+      colorBox.style.height = "24px";
+      colorBox.style.backgroundColor = color;
+      colorBox.style.border = "1px solid #ccc";
+      colorBox.style.borderRadius = "4px";
+      colorBox.style.marginRight = "10px";
+      const label = document.createElement("span");
+      label.textContent = range;
+      row.appendChild(colorBox);
+      row.appendChild(label);
+      legendDisplay.appendChild(row);
+    });
+    const bounds = {
+      north: 37.2,
+      south: 7.5,
+      east: 97.5,
+      west: 68.0,
+    };
+    let imageWidth, imageHeight, imageData;
+    let overlay;
+    let map;
+    let userSearches = [];
+
+    async function clearSearchHistory(showAlert = true) {
+      try {
+        const response = await fetch("/api/clear-searches/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        if (!response.ok) {
+          throw new Error(`Failed to clear search history: ${response.statusText}`);
+        }
+        userSearches = [];
+        if (showAlert) {
+          Swal.fire({
+            icon: 'success',
+            title: 'Success',
+            text: 'Search history cleared successfully.',
+          });
+        }
+      } catch (error) {
+        console.error("Error clearing search history:", error);
+        Swal.fire({
+          icon: 'error',
+          title: 'Error',
+          text: `Failed to clear search history: ${error.message}`,
+        });
+      }
+    }
+
+    window.addEventListener('load', () => {
+      clearSearchHistory(false); // Clear search history on page load without success alert
+      initMap(); // Initialize the map after clearing
+    });
+
+    function initMap() {
+      map = new google.maps.Map(document.getElementById("map"), {
+        zoom: 5,
+        center: { lat: 22.9734, lng: 78.6569 },
+      });
+      overlay = new google.maps.GroundOverlay(imageUrl, bounds, {
+        opacity: 1.0,
+      });
+      overlay.setMap(map);
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.src = imageUrl;
+      img.onload = () => {
+        imageWidth = img.width;
+        imageHeight = img.height;
+        const canvas = document.getElementById("heatmapCanvas");
+        canvas.width = imageWidth;
+        canvas.height = imageHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        imageData = ctx.getImageData(0, 0, imageWidth, imageHeight);
+      };
+      img.onerror = () => {
+        console.error("Failed to load image:", imageUrl);
+        Swal.fire({
+          icon: 'error',
+          title: 'Image Load Failed',
+          text: 'Unable to load the heatmap image.',
+        });
+      };
+      map.addListener("click", (event) => {
+        handleMapClick(event.latLng.lat(), event.latLng.lng());
+      });
+      overlay.addListener("click", (event) => {
+        handleMapClick(event.latLng.lat(), event.latLng.lng());
+      });
+    }
+
+    async function saveSearchToServer(searchData) {
+      try {
+        const response = await fetch("/api/save-search/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(searchData),
+        });
+        if (!response.ok) {
+          throw new Error(`Failed to save search: ${response.statusText}`);
+        }
+        console.log("Search saved successfully");
+      } catch (error) {
+        console.error("Error saving search:", error);
+        Swal.fire({
+          icon: 'error',
+          title: 'Error',
+          text: `Failed to save search: ${error.message}`,
+        });
+      }
+    }
+
+    async function handleMapClick(lat, lng) {
+      if (lat < bounds.south || lat > bounds.north || lng < bounds.west || lng > bounds.east) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Invalid Coordinates',
+          text: 'Coordinates are outside the map bounds.',
+        });
+        return;
+      }
+      if (!imageData || !imageWidth || !imageHeight) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Error',
+          text: 'Image not loaded yet!',
+        });
+        return;
+      }
+      const [x, y] = latLngToImagePixel(lat, lng);
+      const pixelX = Math.floor(x);
+      const pixelY = Math.floor(y);
+      console.log(`Pixel coordinates: x=${pixelX}, y=${pixelY}, imageWidth=${imageWidth}, imageHeight=${imageHeight}`);
+      if (pixelX < 0 || pixelX >= imageWidth || pixelY < 0 || pixelY >= imageHeight) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Invalid Pixel',
+          text: 'Pixel coordinates are outside the image bounds.',
+        });
+        return;
+      }
+      const index = (pixelY * imageWidth + pixelX) * 4;
+      const r = imageData.data[index];
+      const g = imageData.data[index + 1];
+      const b = imageData.data[index + 2];
+      if (r === undefined || g === undefined || b === undefined) {
+        console.error(`Invalid pixel data at index ${index}: r=${r}, g=${g}, b=${b}`);
+        Swal.fire({
+          icon: 'error',
+          title: 'Invalid Pixel Data',
+          text: 'Unable to retrieve color data for this location.',
+        });
+        return;
+      }
+      const hex = rgbToHex(r, g, b);
+      const temp = getClosestColor(hex);
+      try {
+        const response = await fetch(
+          `https://api.olamaps.io/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=Cu5bqOkeHDz9Slttz6qar9wIyA1yvWp9ZotfvRdy`
+        );
+        const data = await response.json();
+        console.log("OLA Maps API Response:", data);
+        let district = "District not found";
+        let state = "State not found";
+        if (data?.results?.length > 0) {
+          const addressComponents = data.results[0].address_components;
+          const adminArea = addressComponents.find(component =>
+            component.types.includes("administrative_area_level_1")
+          );
+          const districtArea = addressComponents.find(component =>
+            component.types.includes("administrative_area_level_2")
+          );
+          if (adminArea) {
+            state = adminArea.long_name;
+          }
+          if (districtArea) {
+            district = districtArea.long_name;
+          }
+        }
+        const searchData = {
+          region: `${district}, ${state}`,
+          lat,
+          lng,
+          colorBox: hex,
+          temperature: temp,
+        };
+        userSearches.push(searchData);
+        await saveSearchToServer(searchData);
+        Swal.fire({
+          title: 'Location Details',
+          html: `
+            <div style="text-align: left;">
+              <p><strong>District:</strong> ${district}</p>
+              <p><strong>State:</strong> ${state}</p>
+              <p><strong>Temperature:</strong> ${temp}</p>
+              <p><strong>Color:</strong> <span class="alert-color-box" style="background-color: ${hex};"></span></p>
+            </div>
+          `,
+          icon: 'info',
+          confirmButtonText: 'OK',
+        });
+      } catch (error) {
+        console.error("OLA Maps reverse geocoding failed:", error);
+        Swal.fire({
+          icon: 'error',
+          title: 'Geocoding Failed',
+          text: error.message,
+        });
+      }
+    }
+    function latLngToImagePixel(lat, lng) {
+      const x = ((lng - bounds.west) / (bounds.east - bounds.west)) * imageWidth;
+      const y = ((bounds.north - lat) / (bounds.north - bounds.south)) * imageHeight;
+      return [Math.max(0, Math.min(x, imageWidth - 1)), Math.max(0, Math.min(y, imageHeight - 1))];
+    }
+    function rgbToHex(r, g, b) {
+      return (
+        "#" +
+        [r, g, b]
+          .map((x) => {
+            if (x === undefined || x === null) return "00";
+            const hex = Math.floor(x).toString(16);
+            return hex.length === 1 ? "0" + hex : hex;
+          })
+          .join("")
+      );
+    }
+    function hexToRgb(hex) {
+      const bigint = parseInt(hex.slice(1), 16);
+      return {
+        r: (bigint >> 16) & 255,
+        g: (bigint >> 8) & 255,
+        b: bigint & 255,
+      };
+    }
+    function colorDistance(c1, c2) {
+      return Math.sqrt(
+        Math.pow(c1.r - c2.r, 2) +
+        Math.pow(c1.g - c2.g, 2) +
+        Math.pow(c1.b - c2.b, 2)
+      );
+    }
+    function getClosestColor(hex) {
+      const inputRGB = hexToRgb(hex);
+      let minDiff = Infinity;
+      let closestLabel = "Unknown";
+      for (const [colorHex, label] of Object.entries(colorLegend)) {
+        const refRGB = hexToRgb(colorHex);
+        const diff = colorDistance(inputRGB, refRGB);
+        if (diff < minDiff) {
+          minDiff = diff;
+          closestLabel = label;
+        }
+      }
+      return closestLabel;
+    }
+    document.getElementById("searchByCoordinates").onclick = () => {
+      Swal.fire({
+        title: 'Search by Coordinates',
+        html: `
+          <input type="number" id="latitude" class="swal2-input" placeholder="Latitude (7.5 to 37.2)" step="0.0001">
+          <input type="number" id="longitude" class="swal2-input" placeholder="Longitude (68.0 to 97.5)" step="0.0001">
+        `,
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: 'Search',
+        preConfirm: () => {
+          const lat = parseFloat(document.getElementById('latitude').value);
+          const lng = parseFloat(document.getElementById('longitude').value);
+          if (isNaN(lat) || isNaN(lng)) {
+            Swal.showValidationMessage('Please enter valid latitude and longitude.');
+            return false;
+          }
+          if (lat < bounds.south || lat > bounds.north || lng < bounds.west || lng > bounds.east) {
+            Swal.showValidationMessage('Coordinates are outside the map bounds.');
+            return false;
+          }
+          return { lat, lng };
+        }
+      }).then((result) => {
+        if (result.isConfirmed) {
+          handleMapClick(result.value.lat, result.value.lng);
+        }
+      });
+    };
+    document.getElementById("searchByPlace").onclick = () => {
+      Swal.fire({
+        title: 'Search by Place',
+        html: `
+          <input type="text" id="place" class="swal2-input" placeholder="Enter place name">
+        `,
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: 'Search',
+        preConfirm: async () => {
+          const place = document.getElementById('place').value.trim();
+          if (!place) {
+            Swal.showValidationMessage('Please enter a place name.');
+            return false;
+          }
+          try {
+            const requestId = `search-${Date.now()}`;
+            const response = await fetch(
+              `https://api.olamaps.io/places/v1/geocode?address=${encodeURIComponent(place)}&language=en&api_key=Cu5bqOkeHDz9Slttz6qar9wIyA1yvWp9ZotfvRdy`,
+              {
+                headers: {
+                  'X-Request-Id': requestId
+                }
+              }
+            );
+            console.log(`Geocode API Response Status: ${response.status}`);
+            if (!response.ok) {
+              const errorData = await response.json().catch(() => ({}));
+              console.error('Geocode API Error:', errorData);
+              const errorMessage = errorData.error || `HTTP ${response.status}: ${response.statusText}`;
+              Swal.showValidationMessage(`Geocoding failed: ${errorMessage}`);
+              return false;
+            }
+            const data = await response.json();
+            console.log('Geocode API Response:', data);
+            if (!data.geocodingResults || data.geocodingResults.length === 0) {
+              Swal.showValidationMessage('Place not found.');
+              return false;
+            }
+            const { lat, lng } = data.geocodingResults[0].geometry.location;
+            if (lat < bounds.south || lat > bounds.north || lng < bounds.west || lng > bounds.east) {
+              Swal.showValidationMessage('Place is outside the map bounds.');
+              return false;
+            }
+            return { lat, lng };
+          } catch (error) {
+            console.error('Geocode API Exception:', error);
+            Swal.showValidationMessage(`Failed to geocode place: ${error.message}`);
+            return false;
+          }
+        }
+      }).then((result) => {
+        if (result.isConfirmed) {
+          handleMapClick(result.value.lat, result.value.lng);
+        }
+      });
+    };
+    document.getElementById("clearSearchHistory").onclick = async () => {
+      Swal.fire({
+        title: 'Clear Search History',
+        text: 'Are you sure you want to clear your search history?',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Yes, clear it',
+        cancelButtonText: 'Cancel'
+      }).then((result) => {
+        if (result.isConfirmed) {
+          clearSearchHistory(true);
+        }
+      });
+    };
+    document.getElementById("generateReportBtn").onclick = async () => {
+      const canvas = document.getElementById("heatmapCanvas");
+      const ctx = canvas.getContext("2d");
+      const projection = map.getProjection();
+      if (!projection) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Error',
+          text: 'Map projection not available. Please try again.',
+        });
+        return;
+      }
+      try {
+        const regionData = await fetch("/static/region_coordinates.json").then((res) => res.json());
+        const getClosestLegend = (r, g, b) => {
+          const inputRGB = { r, g, b };
+          let minDiff = Infinity;
+          let closestLabel = "Unknown";
+          for (const [colorHex, label] of Object.entries(colorLegend)) {
+            const refRGB = hexToRgb(colorHex);
+            const diff = colorDistance(inputRGB, refRGB);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closestLabel = label;
+            }
+          }
+          return closestLabel;
+        };
+        const results = [];
+        const overlayBounds = bounds;
+        const mapBounds = new google.maps.LatLngBounds(
+          new google.maps.LatLng(overlayBounds.south, overlayBounds.west),
+          new google.maps.LatLng(overlayBounds.north, overlayBounds.east)
+        );
+        regionData.forEach((region) => {
+          const latLng = new google.maps.LatLng(region.latitude, region.longitude);
+          if (!mapBounds.contains(latLng)) return;
+          const point = projection.fromLatLngToPoint(latLng);
+          const [x, y] = latLngToImagePixel(region.latitude, region.longitude);
+          const pixelX = Math.floor(x);
+          const pixelY = Math.floor(y);
+          if (pixelX < 0 || pixelX >= imageWidth || pixelY < 0 || pixelY >= imageHeight) {
+            console.warn(`Skipping region ${region.region}: invalid pixel coordinates x=${pixelX}, y=${pixelY}`);
+            return;
+          }
+          const pixel = ctx.getImageData(pixelX, pixelY, 1, 1).data;
+          const hex = rgbToHex(pixel[0], pixel[1], pixel[2]);
+          const temp = getClosestLegend(pixel[0], pixel[1], pixel[2]);
+          results.push({
+            region: region.region,
+            lat: region.latitude,
+            lng: region.longitude,
+            colorBox: hex,
+            temperature: temp,
+          });
+        });
+        // Generate filename: categoryname_YYYYMMDD.pdf
+        const today = new Date('2025-05-29');
+        const year = today.getFullYear();
+        const month = String(today.getMonth() + 1).padStart(2, '0');
+        const day = String(today.getDate()).padStart(2, '0');
+        const dateStr = `${year}${month}${day}`;
+        const filename = `${category}_${dateStr}.pdf`;
+        const response = await fetch("/api/generate-pdf/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            report: results.map(({ region, lat, lng, colorBox, temperature }) => ({
+              region,
+              lat,
+              lng,
+              colorBox,
+              temperature,
+            })),
+            category: category,
+            filename: filename
+          }),
+        });
+        if (!response.ok) {
+          throw new Error(`PDF generation failed: ${response.statusText}`);
+        }
+        const blob = await response.blob();
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = filename;
+        link.click();
+      } catch (error) {
+        console.error("Error generating PDF:", error);
+        Swal.fire({
+          icon: 'error',
+          title: 'Error',
+          text: `Failed to generate PDF: ${error.message}`,
+        });
+      }
+    };
+  </script>
+  <script
+    async
+    defer
+    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAZzLd-iSOHVGXogV16V710ytJAF88i8_0&callback=initMap"
+  ></script>
+</body>
+</html>

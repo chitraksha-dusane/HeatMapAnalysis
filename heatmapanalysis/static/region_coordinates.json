@@ -1,0 +1,77 @@
+[
+  {
+    "region": "Mumbai",
+    "latitude": 19.0760,
+    "longitude": 72.8777
+  },
+  {
+    "region": "Delhi",
+    "latitude": 28.6139,
+    "longitude": 77.2090
+  },
+  {
+    "region": "Bengaluru",
+    "latitude": 12.9716,
+    "longitude": 77.5946
+  },
+  {
+    "region": "Chennai",
+    "latitude": 13.0827,
+    "longitude": 80.2707
+  },
+  {
+    "region": "Kolkata",
+    "latitude": 22.5726,
+    "longitude": 88.3639
+  },
+  {
+    "region": "Hyderabad",
+    "latitude": 17.3850,
+    "longitude": 78.4867
+  },
+  {
+    "region": "Pune",
+    "latitude": 18.5204,
+    "longitude": 73.8567
+  },
+  {
+    "region": "Ahmedabad",
+    "latitude": 23.0225,
+    "longitude": 72.5714
+  },
+  {
+    "region": "Jaipur",
+    "latitude": 26.9124,
+    "longitude": 75.7873
+  },
+  {
+    "region": "Lucknow",
+    "latitude": 26.8467,
+    "longitude": 80.9462
+  },
+  {
+    "region": "Bhopal",
+    "latitude": 23.2599,
+    "longitude": 77.4126
+  },
+  {
+    "region": "Patna",
+    "latitude": 25.5941,
+    "longitude": 85.1376
+  },
+  {
+    "region": "Chandigarh",
+    "latitude": 30.7333,
+    "longitude": 76.7794
+  },
+  {
+    "region": "Bhubaneswar",
+    "latitude": 20.2961,
+    "longitude": 85.8245
+  },
+  {
+    "region": "Thiruvananthapuram",
+    "latitude": 8.5241,
+    "longitude": 76.9366
+  }
+]
